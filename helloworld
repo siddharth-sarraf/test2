@@ -1,0 +1,50 @@
+#!/bin/bash
+set -e
+
+CONFIG_FILE="/opt/app/config/config.properties"
+CONTEXT_FILE="/opt/tomcat/conf/context.xml"
+
+echo "---- Running configure-datasource.sh ----"
+
+if [ ! -f "$CONFIG_FILE" ]; then
+  echo "Config file not found at $CONFIG_FILE — skipping datasource setup."
+  exit 0
+fi
+
+if [ ! -f "$CONTEXT_FILE" ]; then
+  echo "Context.xml not found at $CONTEXT_FILE — cannot configure datasource."
+  exit 1
+fi
+
+# Create a temporary resource XML snippet
+RESOURCE_TAG="<Resource"
+
+index=1
+while true; do
+  name=$(grep "^tomcat.datasource.${index}.name=" "$CONFIG_FILE" | cut -d'=' -f2- | xargs)
+  value=$(grep "^tomcat.datasource.${index}.value=" "$CONFIG_FILE" | cut -d'=' -f2- | xargs)
+
+  if [ -z "$name" ]; then
+    break
+  fi
+
+  RESOURCE_TAG="$RESOURCE_TAG ${name}=\"${value}\""
+  index=$((index + 1))
+done
+
+RESOURCE_TAG="$RESOURCE_TAG />"
+
+echo "Generated Resource tag:"
+echo "$RESOURCE_TAG"
+echo
+
+# Check if context.xml already has a Resource tag — replace or insert
+if grep -q "<Resource" "$CONTEXT_FILE"; then
+  echo "Replacing existing <Resource> tag..."
+  sed -i "/<Resource/,/>/c\\$RESOURCE_TAG" "$CONTEXT_FILE"
+else
+  echo "Inserting new <Resource> tag before </Context>..."
+  sed -i "/<\/Context>/i \  $RESOURCE_TAG" "$CONTEXT_FILE"
+fi
+
+echo "Datasource configuration updated successfully."
